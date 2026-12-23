@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from conftest import FakeEmbedder, make_pdf
 
 from local_pdf_rag import cli
@@ -62,3 +63,27 @@ def test_cli_query_with_rerank_flag(tmp_path: Path, capsys) -> None:
             == 0
         )
         assert "[notes.pdf, p. 1]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_status", "message_fragments"),
+    [
+        (["list"], 0, ("empty", "library")),
+        (["query", "momentum"], 0, ("no matching chunks",)),
+        (["index", "missing.pdf"], 1, ("not found", "missing.pdf")),
+        (["delete", "missing.pdf"], 1, ("not found", "missing.pdf")),
+    ],
+    ids=["empty-list", "empty-query", "missing-index-input", "missing-delete-source"],
+)
+def test_cli_on_empty_library(
+    tmp_path: Path, monkeypatch, capsys, command, expected_status, message_fragments
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with patch("local_pdf_rag.store.SentenceTransformerEmbedder", FakeEmbedder):
+        status = cli.main([*command, "--data-dir", str(tmp_path / "store")])
+
+    assert status == expected_status
+    captured = capsys.readouterr()
+    output = captured.out if expected_status == 0 else f"{captured.out}\n{captured.err}"
+    for fragment in message_fragments:
+        assert fragment in output.lower()
